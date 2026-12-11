@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_OrderFulfillment" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="order-fulfillment" name="Order fulfillment" isExecutable="true">
+    <bpmn:documentation>Validates an incoming order, charges the payment, then packs the items and creates the invoice in parallel and ships the parcel. Input variable: order { items: [{ sku, price, quantity }], customerId }.</bpmn:documentation>
+    <bpmn:startEvent id="StartEvent_OrderReceived" name="Order received">
+      <bpmn:outgoing>Flow_OrderReceivedToValidateOrder</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:scriptTask id="Task_ValidateOrder" name="Validate order" scriptFormat="javascript">
+      <bpmn:incoming>Flow_OrderReceivedToValidateOrder</bpmn:incoming>
+      <bpmn:outgoing>Flow_ValidateOrderToOrderValid</bpmn:outgoing>
+      <bpmn:script><![CDATA[
+const order = environment.variables.order || {};
+const items = Array.isArray(order.items) ? order.items : [];
+const isAmount = value => typeof value === 'number' && Number.isFinite(value);
+const problems = [];
+if (items.length === 0) problems.push('order has no items');
+if (items.some(item => !isAmount(item.price) || item.price < 0)) problems.push('price must be a non-negative number');
+if (items.some(item => !isAmount(item.quantity) || item.quantity <= 0)) problems.push('quantity must be a positive number');
+const total = problems.length ? 0 : items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+if (total > 10000) problems.push('order total exceeds the limit of 10000');
+next(null, { orderTotal: total, orderValid: problems.length === 0, rejectionReason: problems.join('; ') });
+]]></bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="Gateway_OrderValid" name="Order valid?" default="Flow_OrderInvalid">
+      <bpmn:incoming>Flow_ValidateOrderToOrderValid</bpmn:incoming>
+      <bpmn:outgoing>Flow_OrderValid</bpmn:outgoing>
+      <bpmn:outgoing>Flow_OrderInvalid</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:parallelGateway id="Gateway_FulfillmentSplit">
+      <bpmn:incoming>Flow_ChargePaymentToSplit</bpmn:incoming>
+      <bpmn:outgoing>Flow_SplitToPackItems</bpmn:outgoing>
+      <bpmn:outgoing>Flow_SplitToCreateInvoice</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:serviceTask id="Task_ChargePayment" name="Charge payment" implementation="${environment.services.chargePayment}">
+      <bpmn:incoming>Flow_OrderValid</bpmn:incoming>
+      <bpmn:outgoing>Flow_ChargePaymentToSplit</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="BoundaryEvent_PaymentDeclined" name="Payment declined" attachedToRef="Task_ChargePayment">
+      <bpmn:outgoing>Flow_PaymentDeclinedToRejectionMerge</bpmn:outgoing>
+      <bpmn:errorEventDefinition errorRef="Error_PaymentDeclined" />
+    </bpmn:boundaryEvent>
+    <bpmn:userTask id="Task_PackItems" name="Pack items">
+      <bpmn:incoming>Flow_SplitToPackItems</bpmn:incoming>
+      <bpmn:outgoing>Flow_PackItemsToJoin</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="BoundaryEvent_PackingOverdue" name="2 days" cancelActivity="false" attachedToRef="Task_PackItems">
+      <bpmn:outgoing>Flow_PackingOverdueToRemindWarehouse</bpmn:outgoing>
+      <bpmn:timerEventDefinition>
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">P2D</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:serviceTask id="Task_RemindWarehouse" name="Remind warehouse" implementation="${environment.services.remindWarehouse}">
+      <bpmn:incoming>Flow_PackingOverdueToRemindWarehouse</bpmn:incoming>
+      <bpmn:outgoing>Flow_RemindWarehouseToWarehouseReminded</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="EndEvent_WarehouseReminded" name="Warehouse reminded">
+      <bpmn:incoming>Flow_RemindWarehouseToWarehouseReminded</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:scriptTask id="Task_CreateInvoice" name="Create invoice" scriptFormat="javascript">
+      <bpmn:incoming>Flow_SplitToCreateInvoice</bpmn:incoming>
+      <bpmn:outgoing>Flow_CreateInvoiceToJoin</bpmn:outgoing>
+      <bpmn:script><![CDATA[
+const { order, orderTotal, paymentId } = environment.variables;
+next(null, {
+  invoice: { number: 'INV-' + paymentId, customerId: order.customerId, amount: orderTotal }
+});
+]]></bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:parallelGateway id="Gateway_FulfillmentJoin">
+      <bpmn:incoming>Flow_CreateInvoiceToJoin</bpmn:incoming>
+      <bpmn:incoming>Flow_PackItemsToJoin</bpmn:incoming>
+      <bpmn:outgoing>Flow_JoinToShipParcel</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:subProcess id="SubProcess_ShipParcel" name="Parcel shipment">
+      <bpmn:incoming>Flow_JoinToShipParcel</bpmn:incoming>
+      <bpmn:outgoing>Flow_ShipParcelToOrderFulfilled</bpmn:outgoing>
+      <bpmn:startEvent id="StartEvent_ShipmentStarted" name="Shipment started">
+        <bpmn:outgoing>Flow_ShipmentStartedToChooseCarrier</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:scriptTask id="Task_ChooseCarrier" name="Choose carrier" scriptFormat="javascript">
+        <bpmn:incoming>Flow_ShipmentStartedToChooseCarrier</bpmn:incoming>
+        <bpmn:outgoing>Flow_ChooseCarrierToBookShipment</bpmn:outgoing>
+        <bpmn:script><![CDATA[
+const total = environment.variables.orderTotal;
+next(null, { carrier: total >= 500 ? 'express' : 'standard' });
+]]></bpmn:script>
+      </bpmn:scriptTask>
+      <bpmn:serviceTask id="Task_BookShipment" name="Book shipment" implementation="${environment.services.bookShipment}">
+        <bpmn:incoming>Flow_ChooseCarrierToBookShipment</bpmn:incoming>
+        <bpmn:outgoing>Flow_BookShipmentToShipmentBooked</bpmn:outgoing>
+      </bpmn:serviceTask>
+      <bpmn:endEvent id="EndEvent_ShipmentBooked" name="Shipment booked">
+        <bpmn:incoming>Flow_BookShipmentToShipmentBooked</bpmn:incoming>
+      </bpmn:endEvent>
+      <bpmn:sequenceFlow id="Flow_ShipmentStartedToChooseCarrier" sourceRef="StartEvent_ShipmentStarted" targetRef="Task_ChooseCarrier" />
+      <bpmn:sequenceFlow id="Flow_ChooseCarrierToBookShipment" sourceRef="Task_ChooseCarrier" targetRef="Task_BookShipment" />
+      <bpmn:sequenceFlow id="Flow_BookShipmentToShipmentBooked" sourceRef="Task_BookShipment" targetRef="EndEvent_ShipmentBooked" />
+    </bpmn:subProcess>
+    <bpmn:endEvent id="EndEvent_OrderFulfilled" name="Order fulfilled">
+      <bpmn:incoming>Flow_ShipParcelToOrderFulfilled</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="Gateway_RejectionMerge">
+      <bpmn:incoming>Flow_OrderInvalid</bpmn:incoming>
+      <bpmn:incoming>Flow_PaymentDeclinedToRejectionMerge</bpmn:incoming>
+      <bpmn:outgoing>Flow_RejectionMergeToNotifyRejection</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="Flow_RejectionMergeToNotifyRejection" sourceRef="Gateway_RejectionMerge" targetRef="Task_NotifyRejection" />
+    <bpmn:serviceTask id="Task_NotifyRejection" name="Notify customer about rejection" implementation="${environment.services.notifyCustomer}">
+      <bpmn:incoming>Flow_RejectionMergeToNotifyRejection</bpmn:incoming>
+      <bpmn:outgoing>Flow_NotifyRejectionToOrderRejected</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="EndEvent_OrderRejected" name="Order rejected">
+      <bpmn:incoming>Flow_NotifyRejectionToOrderRejected</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_OrderReceivedToValidateOrder" sourceRef="StartEvent_OrderReceived" targetRef="Task_ValidateOrder" />
+    <bpmn:sequenceFlow id="Flow_ValidateOrderToOrderValid" sourceRef="Task_ValidateOrder" targetRef="Gateway_OrderValid" />
+    <bpmn:sequenceFlow id="Flow_OrderValid" name="Yes" sourceRef="Gateway_OrderValid" targetRef="Task_ChargePayment">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${environment.variables.orderValid}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_OrderInvalid" name="No" sourceRef="Gateway_OrderValid" targetRef="Gateway_RejectionMerge" />
+    <bpmn:sequenceFlow id="Flow_SplitToPackItems" sourceRef="Gateway_FulfillmentSplit" targetRef="Task_PackItems" />
+    <bpmn:sequenceFlow id="Flow_SplitToCreateInvoice" sourceRef="Gateway_FulfillmentSplit" targetRef="Task_CreateInvoice" />
+    <bpmn:sequenceFlow id="Flow_ChargePaymentToSplit" sourceRef="Task_ChargePayment" targetRef="Gateway_FulfillmentSplit" />
+    <bpmn:sequenceFlow id="Flow_CreateInvoiceToJoin" sourceRef="Task_CreateInvoice" targetRef="Gateway_FulfillmentJoin" />
+    <bpmn:sequenceFlow id="Flow_PackItemsToJoin" sourceRef="Task_PackItems" targetRef="Gateway_FulfillmentJoin" />
+    <bpmn:sequenceFlow id="Flow_JoinToShipParcel" sourceRef="Gateway_FulfillmentJoin" targetRef="SubProcess_ShipParcel" />
+    <bpmn:sequenceFlow id="Flow_ShipParcelToOrderFulfilled" sourceRef="SubProcess_ShipParcel" targetRef="EndEvent_OrderFulfilled" />
+    <bpmn:sequenceFlow id="Flow_PaymentDeclinedToRejectionMerge" sourceRef="BoundaryEvent_PaymentDeclined" targetRef="Gateway_RejectionMerge" />
+    <bpmn:sequenceFlow id="Flow_NotifyRejectionToOrderRejected" sourceRef="Task_NotifyRejection" targetRef="EndEvent_OrderRejected" />
+    <bpmn:sequenceFlow id="Flow_PackingOverdueToRemindWarehouse" sourceRef="BoundaryEvent_PackingOverdue" targetRef="Task_RemindWarehouse" />
+    <bpmn:sequenceFlow id="Flow_RemindWarehouseToWarehouseReminded" sourceRef="Task_RemindWarehouse" targetRef="EndEvent_WarehouseReminded" />
+  </bpmn:process>
+  <bpmn:error id="Error_PaymentDeclined" name="Payment declined" errorCode="Err_PaymentDeclined" />
+  <bpmndi:BPMNDiagram id="order-fulfillment_diagram">
+    <bpmndi:BPMNPlane id="order-fulfillment_plane" bpmnElement="order-fulfillment">
+      <bpmndi:BPMNShape id="StartEvent_OrderReceived_di" bpmnElement="StartEvent_OrderReceived">
+        <dc:Bounds x="171" y="137" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="150" y="178" width="79" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ValidateOrder_di" bpmnElement="Task_ValidateOrder">
+        <dc:Bounds x="267" y="115" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_OrderValid_di" bpmnElement="Gateway_OrderValid" isMarkerVisible="true">
+        <dc:Bounds x="427" y="130" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="419" y="110" width="66" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ChargePayment_di" bpmnElement="Task_ChargePayment">
+        <dc:Bounds x="537" y="115" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BoundaryEvent_PaymentDeclined_di" bpmnElement="BoundaryEvent_PaymentDeclined">
+        <dc:Bounds x="589" y="177" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="495" y="211" width="90" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_FulfillmentSplit_di" bpmnElement="Gateway_FulfillmentSplit">
+        <dc:Bounds x="697" y="130" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_PackItems_di" bpmnElement="Task_PackItems">
+        <dc:Bounds x="807" y="115" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BoundaryEvent_PackingOverdue_di" bpmnElement="BoundaryEvent_PackingOverdue">
+        <dc:Bounds x="859" y="177" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="816" y="211" width="39" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_RemindWarehouse_di" bpmnElement="Task_RemindWarehouse">
+        <dc:Bounds x="987" y="258" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_WarehouseReminded_di" bpmnElement="EndEvent_WarehouseReminded">
+        <dc:Bounds x="1147" y="280" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1134" y="321" width="63" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CreateInvoice_di" bpmnElement="Task_CreateInvoice">
+        <dc:Bounds x="807" y="291" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_FulfillmentJoin_di" bpmnElement="Gateway_FulfillmentJoin">
+        <dc:Bounds x="1012" y="130" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="SubProcess_ShipParcel_di" bpmnElement="SubProcess_ShipParcel" isExpanded="true">
+        <dc:Bounds x="1147" y="80" width="566" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_OrderFulfilled_di" bpmnElement="EndEvent_OrderFulfilled">
+        <dc:Bounds x="1773" y="137" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1755" y="178" width="72" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_RejectionMerge_di" bpmnElement="Gateway_RejectionMerge" isMarkerVisible="true">
+        <dc:Bounds x="697" y="436" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_NotifyRejection_di" bpmnElement="Task_NotifyRejection">
+        <dc:Bounds x="807" y="421" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_OrderRejected_di" bpmnElement="EndEvent_OrderRejected">
+        <dc:Bounds x="987" y="443" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="967" y="484" width="77" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="StartEvent_ShipmentStarted_di" bpmnElement="StartEvent_ShipmentStarted">
+        <dc:Bounds x="1204" y="142" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1177" y="183" width="90" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ChooseCarrier_di" bpmnElement="Task_ChooseCarrier">
+        <dc:Bounds x="1300" y="120" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_BookShipment_di" bpmnElement="Task_BookShipment">
+        <dc:Bounds x="1460" y="120" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_ShipmentBooked_di" bpmnElement="EndEvent_ShipmentBooked">
+        <dc:Bounds x="1620" y="142" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1593" y="183" width="90" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_OrderReceivedToValidateOrder_di" bpmnElement="Flow_OrderReceivedToValidateOrder">
+        <di:waypoint x="207" y="155" />
+        <di:waypoint x="267" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ValidateOrderToOrderValid_di" bpmnElement="Flow_ValidateOrderToOrderValid">
+        <di:waypoint x="367" y="155" />
+        <di:waypoint x="427" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_OrderValid_di" bpmnElement="Flow_OrderValid">
+        <di:waypoint x="477" y="155" />
+        <di:waypoint x="537" y="155" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="485" y="136" width="25" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_OrderInvalid_di" bpmnElement="Flow_OrderInvalid">
+        <di:waypoint x="452" y="180" />
+        <di:waypoint x="452" y="461" />
+        <di:waypoint x="697" y="461" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="458" y="186" width="21" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ChargePaymentToSplit_di" bpmnElement="Flow_ChargePaymentToSplit">
+        <di:waypoint x="637" y="155" />
+        <di:waypoint x="697" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PaymentDeclinedToRejectionMerge_di" bpmnElement="Flow_PaymentDeclinedToRejectionMerge">
+        <di:waypoint x="607" y="213" />
+        <di:waypoint x="607" y="441" />
+        <di:waypoint x="667" y="441" />
+        <di:waypoint x="667" y="461" />
+        <di:waypoint x="697" y="461" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SplitToPackItems_di" bpmnElement="Flow_SplitToPackItems">
+        <di:waypoint x="747" y="155" />
+        <di:waypoint x="807" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SplitToCreateInvoice_di" bpmnElement="Flow_SplitToCreateInvoice">
+        <di:waypoint x="722" y="180" />
+        <di:waypoint x="722" y="331" />
+        <di:waypoint x="807" y="331" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PackItemsToJoin_di" bpmnElement="Flow_PackItemsToJoin">
+        <di:waypoint x="907" y="155" />
+        <di:waypoint x="1012" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PackingOverdueToRemindWarehouse_di" bpmnElement="Flow_PackingOverdueToRemindWarehouse">
+        <di:waypoint x="877" y="213" />
+        <di:waypoint x="877" y="261" />
+        <di:waypoint x="937" y="261" />
+        <di:waypoint x="937" y="298" />
+        <di:waypoint x="987" y="298" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RemindWarehouseToWarehouseReminded_di" bpmnElement="Flow_RemindWarehouseToWarehouseReminded">
+        <di:waypoint x="1087" y="298" />
+        <di:waypoint x="1147" y="298" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CreateInvoiceToJoin_di" bpmnElement="Flow_CreateInvoiceToJoin">
+        <di:waypoint x="907" y="331" />
+        <di:waypoint x="957" y="331" />
+        <di:waypoint x="957" y="155" />
+        <di:waypoint x="1012" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_JoinToShipParcel_di" bpmnElement="Flow_JoinToShipParcel">
+        <di:waypoint x="1062" y="155" />
+        <di:waypoint x="1147" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ShipParcelToOrderFulfilled_di" bpmnElement="Flow_ShipParcelToOrderFulfilled">
+        <di:waypoint x="1713" y="155" />
+        <di:waypoint x="1773" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RejectionMergeToNotifyRejection_di" bpmnElement="Flow_RejectionMergeToNotifyRejection">
+        <di:waypoint x="747" y="461" />
+        <di:waypoint x="807" y="461" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_NotifyRejectionToOrderRejected_di" bpmnElement="Flow_NotifyRejectionToOrderRejected">
+        <di:waypoint x="907" y="461" />
+        <di:waypoint x="987" y="461" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ShipmentStartedToChooseCarrier_di" bpmnElement="Flow_ShipmentStartedToChooseCarrier">
+        <di:waypoint x="1240" y="160" />
+        <di:waypoint x="1300" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ChooseCarrierToBookShipment_di" bpmnElement="Flow_ChooseCarrierToBookShipment">
+        <di:waypoint x="1400" y="160" />
+        <di:waypoint x="1460" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BookShipmentToShipmentBooked_di" bpmnElement="Flow_BookShipmentToShipmentBooked">
+        <di:waypoint x="1560" y="160" />
+        <di:waypoint x="1620" y="160" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

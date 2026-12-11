@@ -1,0 +1,11 @@
+{
+  "extends": "bpmnlint:recommended",
+  "rules": {
+    "no-inclusive-gateway": "warn",
+    "no-complex-gateway": "error",
+    "superfluous-gateway": "warn",
+    "fake-join": "error",
+    "no-overlapping-elements": "error",
+    "no-bpmndi": "off"
+  }
+}

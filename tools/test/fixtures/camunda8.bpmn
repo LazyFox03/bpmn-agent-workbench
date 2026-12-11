@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="Definitions_Camunda8" targetNamespace="http://bpmn.io/schema/bpmn" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.8.0">
+  <bpmn:process id="camunda8" name="Payment" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_PaymentRequested" name="Payment requested" />
+    <bpmn:scriptTask id="Task_CalculateFee" name="Calculate fee">
+      <bpmn:extensionElements>
+        <zeebe:script expression="=amount * 0.02" resultVariable="fee" />
+      </bpmn:extensionElements>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="Gateway_LargeAmount" name="Large amount?" default="Flow_Small" />
+    <bpmn:serviceTask id="Task_CheckFraud" name="Check for fraud">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="check-fraud" retries="3" />
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Gateway_Merge" />
+    <bpmn:serviceTask id="Task_ChargeCard" name="Charge card">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="charge-card" retries="3" />
+        <zeebe:ioMapping>
+          <zeebe:input source="=amount + fee" target="total" />
+          <zeebe:output source="=paymentId" target="paymentId" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="Task_ReviewPayment" name="Review payment">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+        <zeebe:formDefinition formId="review-payment" />
+        <zeebe:assignmentDefinition candidateGroups="finance" />
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:intermediateCatchEvent id="Event_ReceiptConfirmed" name="Receipt confirmed">
+      <bpmn:messageEventDefinition messageRef="Message_ReceiptConfirmed" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:callActivity id="CallActivity_ArchivePayment" name="Payment archiving">
+      <bpmn:extensionElements>
+        <zeebe:calledElement processId="payment-archiving" propagateAllChildVariables="false" />
+      </bpmn:extensionElements>
+    </bpmn:callActivity>
+    <bpmn:endEvent id="EndEvent_PaymentCompleted" name="Payment completed" />
+    <bpmn:sequenceFlow id="Flow_RequestedToCalculateFee" sourceRef="StartEvent_PaymentRequested" targetRef="Task_CalculateFee" />
+    <bpmn:sequenceFlow id="Flow_CalculateFeeToLargeAmount" sourceRef="Task_CalculateFee" targetRef="Gateway_LargeAmount" />
+    <bpmn:sequenceFlow id="Flow_Large" name="Yes" sourceRef="Gateway_LargeAmount" targetRef="Task_CheckFraud">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=amount &gt; 1000</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Small" name="No" sourceRef="Gateway_LargeAmount" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_CheckFraudToMerge" sourceRef="Task_CheckFraud" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_MergeToChargeCard" sourceRef="Gateway_Merge" targetRef="Task_ChargeCard" />
+    <bpmn:sequenceFlow id="Flow_ChargeCardToReviewPayment" sourceRef="Task_ChargeCard" targetRef="Task_ReviewPayment" />
+    <bpmn:sequenceFlow id="Flow_ReviewPaymentToReceiptConfirmed" sourceRef="Task_ReviewPayment" targetRef="Event_ReceiptConfirmed" />
+    <bpmn:sequenceFlow id="Flow_ReceiptConfirmedToArchivePayment" sourceRef="Event_ReceiptConfirmed" targetRef="CallActivity_ArchivePayment" />
+    <bpmn:sequenceFlow id="Flow_ArchivePaymentToCompleted" sourceRef="CallActivity_ArchivePayment" targetRef="EndEvent_PaymentCompleted" />
+  </bpmn:process>
+  <bpmn:message id="Message_ReceiptConfirmed" name="receipt-confirmed">
+    <bpmn:extensionElements>
+      <zeebe:subscription correlationKey="=paymentId" />
+    </bpmn:extensionElements>
+  </bpmn:message>
+</bpmn:definitions>

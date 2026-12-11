@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="Definitions___PROCESS_ID__" targetNamespace="http://bpmn.io/schema/bpmn" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.8.0">
+  <bpmn:process id="__PROCESS_ID__" name="__PROCESS_NAME__" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_Started" name="__START__" />
+    <bpmn:serviceTask id="Task_DoWork" name="__WORK__">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="do-work" retries="3" />
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="EndEvent_Finished" name="__END__" />
+    <bpmn:sequenceFlow id="Flow_StartedToDoWork" sourceRef="StartEvent_Started" targetRef="Task_DoWork" />
+    <bpmn:sequenceFlow id="Flow_DoWorkToFinished" sourceRef="Task_DoWork" targetRef="EndEvent_Finished" />
+  </bpmn:process>
+</bpmn:definitions>

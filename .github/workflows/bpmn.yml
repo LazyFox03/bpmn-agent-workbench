@@ -1,0 +1,43 @@
+name: bpmn
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpmn-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # strict: warnings fail unless accepted in <id>.accepted.json; a drawing that is
+      # out of date with its model (layout/stale) is an error
+      - name: Validate diagrams
+        run: npm run bpmn -- check --strict
+      - name: Scenario tests and element coverage
+        run: npm run bpmn -- test
+      - name: Test the toolbox
+        run: npm run test:tools
+      - name: Render diagrams
+        if: always()
+        run: npm run render -- --svg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagrams
+          path: |
+            .bpmn-out/*.png
+            .bpmn-out/*.svg

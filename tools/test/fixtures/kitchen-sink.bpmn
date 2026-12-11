@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_KitchenSink" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:collaboration id="Collaboration_KitchenSink">
+    <bpmn:participant id="Participant_Publisher" name="Document publication" processRef="kitchen-sink" />
+    <bpmn:participant id="Participant_IdentityCheck" name="Identity check" processRef="identity-check" />
+    <bpmn:participant id="Participant_Author" name="Author" />
+    <bpmn:messageFlow id="MessageFlow_Confirmation" name="Confirmation" sourceRef="Participant_Author" targetRef="Task_AwaitConfirmation" />
+  </bpmn:collaboration>
+  <bpmn:process id="kitchen-sink" name="Document publication" isExecutable="true">
+    <bpmn:documentation>Exercises every construct documented in the bpmn-model skill.</bpmn:documentation>
+    <bpmn:startEvent id="StartEvent_DocumentSubmitted" name="Document submitted" />
+    <bpmn:callActivity id="CallActivity_CheckIdentity" name="Identity check" calledElement="identity-check" />
+
+    <bpmn:exclusiveGateway id="Gateway_ReviewMerge" />
+    <bpmn:userTask id="Task_ReviewDocument" name="Review document" />
+    <bpmn:exclusiveGateway id="Gateway_DocumentApproved" name="Document approved?" default="Flow_DocumentRejected" />
+    <bpmn:userTask id="Task_ReviseDocument" name="Revise document" />
+    <bpmn:endEvent id="EndEvent_DocumentRejected" name="Document rejected" />
+
+    <bpmn:subProcess id="SubProcess_ReserveSlots" name="Slot reservation">
+      <bpmn:startEvent id="StartEvent_ReservationStarted" name="Reservation started" />
+      <bpmn:serviceTask id="Task_ReserveSlot" name="Reserve slot" implementation="${environment.services.reserveSlot}">
+        <bpmn:multiInstanceLoopCharacteristics isSequential="true">
+          <bpmn:loopCardinality xsi:type="bpmn:tFormalExpression">${environment.variables.channels.length}</bpmn:loopCardinality>
+        </bpmn:multiInstanceLoopCharacteristics>
+      </bpmn:serviceTask>
+      <bpmn:scriptTask id="Task_CountSlots" name="Count reserved slots" scriptFormat="javascript">
+        <bpmn:script><![CDATA[
+const reserved = environment.variables.Task_ReserveSlot.filter(result => result.reserved).length;
+next(null, { slotsReserved: reserved, slotsMissing: reserved < environment.variables.channels.length });
+]]></bpmn:script>
+      </bpmn:scriptTask>
+      <bpmn:exclusiveGateway id="Gateway_SlotsMissing" name="Slots missing?" default="Flow_SlotsComplete" />
+      <bpmn:endEvent id="EndEvent_SlotsReserved" name="Slots reserved" />
+      <bpmn:endEvent id="EndEvent_SlotsMissing" name="Slots missing">
+        <bpmn:errorEventDefinition errorRef="Error_SlotsMissing" />
+      </bpmn:endEvent>
+      <bpmn:sequenceFlow id="Flow_ReservationStartedToReserveSlot" sourceRef="StartEvent_ReservationStarted" targetRef="Task_ReserveSlot" />
+      <bpmn:sequenceFlow id="Flow_ReserveSlotToCountSlots" sourceRef="Task_ReserveSlot" targetRef="Task_CountSlots" />
+      <bpmn:sequenceFlow id="Flow_CountSlotsToSlotsMissing" sourceRef="Task_CountSlots" targetRef="Gateway_SlotsMissing" />
+      <bpmn:sequenceFlow id="Flow_SlotsComplete" name="No" sourceRef="Gateway_SlotsMissing" targetRef="EndEvent_SlotsReserved" />
+      <bpmn:sequenceFlow id="Flow_SlotsIncomplete" name="Yes" sourceRef="Gateway_SlotsMissing" targetRef="EndEvent_SlotsMissing">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${environment.variables.slotsMissing}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+    </bpmn:subProcess>
+    <bpmn:boundaryEvent id="BoundaryEvent_SlotsMissing" name="Slots missing" attachedToRef="SubProcess_ReserveSlots">
+      <bpmn:errorEventDefinition errorRef="Error_SlotsMissing" />
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="EndEvent_PublicationCancelled" name="Publication cancelled">
+      <bpmn:terminateEventDefinition />
+    </bpmn:endEvent>
+
+    <bpmn:businessRuleTask id="Task_DetermineChannels" name="Determine channels" implementation="${environment.services.determineChannels}" />
+    <bpmn:inclusiveGateway id="Gateway_ChannelsNeeded" name="Which channels?" default="Flow_NoChannel" />
+    <bpmn:sendTask id="Task_PublishOnWeb" name="Publish on web" implementation="${environment.services.publishOnWeb}">
+      <bpmn:dataOutputAssociation id="DataOutputAssociation_PublishOnWeb">
+        <bpmn:targetRef>DataStore_Publications</bpmn:targetRef>
+      </bpmn:dataOutputAssociation>
+    </bpmn:sendTask>
+    <bpmn:manualTask id="Task_PrintCopies" name="Print copies" />
+    <bpmn:inclusiveGateway id="Gateway_ChannelsJoin" />
+
+    <bpmn:receiveTask id="Task_AwaitConfirmation" name="Await confirmation" messageRef="Message_Confirmation" />
+    <bpmn:boundaryEvent id="BoundaryEvent_ConfirmationOverdue" name="Confirmation overdue" attachedToRef="Task_AwaitConfirmation">
+      <bpmn:timerEventDefinition>
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">${environment.variables.confirmationTimeout}</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:intermediateCatchEvent id="Event_ArchiveReleased" name="Archive released">
+      <bpmn:signalEventDefinition signalRef="Signal_ArchiveReleased" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="EndEvent_DocumentPublished" name="Document published" />
+    <bpmn:endEvent id="EndEvent_ConfirmationMissing" name="Confirmation missing" />
+    <bpmn:dataStoreReference id="DataStore_Publications" name="Publications" />
+
+    <bpmn:sequenceFlow id="Flow_DocumentSubmittedToCheckIdentity" sourceRef="StartEvent_DocumentSubmitted" targetRef="CallActivity_CheckIdentity" />
+    <bpmn:sequenceFlow id="Flow_CheckIdentityToReviewMerge" sourceRef="CallActivity_CheckIdentity" targetRef="Gateway_ReviewMerge" />
+    <bpmn:sequenceFlow id="Flow_ReviewMergeToReviewDocument" sourceRef="Gateway_ReviewMerge" targetRef="Task_ReviewDocument" />
+    <bpmn:sequenceFlow id="Flow_ReviewDocumentToDocumentApproved" sourceRef="Task_ReviewDocument" targetRef="Gateway_DocumentApproved" />
+    <bpmn:sequenceFlow id="Flow_DocumentApproved" name="Yes" sourceRef="Gateway_DocumentApproved" targetRef="Task_DetermineChannels">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" language="javascript"><![CDATA[next(null, environment.variables.decision === 'approve');]]></bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_DocumentNeedsChanges" name="Needs changes" sourceRef="Gateway_DocumentApproved" targetRef="Task_ReviseDocument">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" language="javascript"><![CDATA[next(null, environment.variables.decision === 'revise');]]></bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_DocumentRejected" name="No" sourceRef="Gateway_DocumentApproved" targetRef="EndEvent_DocumentRejected" />
+    <bpmn:sequenceFlow id="Flow_ReviseDocumentToReviewMerge" sourceRef="Task_ReviseDocument" targetRef="Gateway_ReviewMerge" />
+    <bpmn:sequenceFlow id="Flow_DetermineChannelsToReserveSlots" sourceRef="Task_DetermineChannels" targetRef="SubProcess_ReserveSlots" />
+    <bpmn:sequenceFlow id="Flow_ReserveSlotsToChannelsNeeded" sourceRef="SubProcess_ReserveSlots" targetRef="Gateway_ChannelsNeeded" />
+    <bpmn:sequenceFlow id="Flow_SlotsMissingToPublicationCancelled" sourceRef="BoundaryEvent_SlotsMissing" targetRef="EndEvent_PublicationCancelled" />
+    <bpmn:sequenceFlow id="Flow_WebChannel" name="Web" sourceRef="Gateway_ChannelsNeeded" targetRef="Task_PublishOnWeb">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" language="javascript"><![CDATA[next(null, environment.variables.channels.includes('web'));]]></bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_PrintChannel" name="Print" sourceRef="Gateway_ChannelsNeeded" targetRef="Task_PrintCopies">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" language="javascript"><![CDATA[next(null, environment.variables.channels.includes('print'));]]></bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_NoChannel" name="None" sourceRef="Gateway_ChannelsNeeded" targetRef="Gateway_ChannelsJoin" />
+    <bpmn:sequenceFlow id="Flow_PublishOnWebToChannelsJoin" sourceRef="Task_PublishOnWeb" targetRef="Gateway_ChannelsJoin" />
+    <bpmn:sequenceFlow id="Flow_PrintCopiesToChannelsJoin" sourceRef="Task_PrintCopies" targetRef="Gateway_ChannelsJoin" />
+    <bpmn:sequenceFlow id="Flow_ChannelsJoinToAwaitConfirmation" sourceRef="Gateway_ChannelsJoin" targetRef="Task_AwaitConfirmation" />
+    <bpmn:sequenceFlow id="Flow_AwaitConfirmationToArchiveReleased" sourceRef="Task_AwaitConfirmation" targetRef="Event_ArchiveReleased" />
+    <bpmn:sequenceFlow id="Flow_ArchiveReleasedToDocumentPublished" sourceRef="Event_ArchiveReleased" targetRef="EndEvent_DocumentPublished" />
+    <bpmn:sequenceFlow id="Flow_ConfirmationOverdueToConfirmationMissing" sourceRef="BoundaryEvent_ConfirmationOverdue" targetRef="EndEvent_ConfirmationMissing" />
+
+    <bpmn:textAnnotation id="TextAnnotation_ReviewRule">
+      <bpmn:text>Two rounds of revision at most</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="Association_ReviewRule" sourceRef="Task_ReviseDocument" targetRef="TextAnnotation_ReviewRule" />
+  </bpmn:process>
+
+  <bpmn:process id="identity-check" name="Identity check" isExecutable="false">
+    <bpmn:startEvent id="StartEvent_CheckRequested" name="Check requested" />
+    <bpmn:scriptTask id="Task_VerifyAuthor" name="Verify author" scriptFormat="javascript">
+      <bpmn:script><![CDATA[next(null, { authorVerified: Boolean(environment.variables.author) });]]></bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:endEvent id="EndEvent_CheckCompleted" name="Check completed" />
+    <bpmn:sequenceFlow id="Flow_CheckRequestedToVerifyAuthor" sourceRef="StartEvent_CheckRequested" targetRef="Task_VerifyAuthor" />
+    <bpmn:sequenceFlow id="Flow_VerifyAuthorToCheckCompleted" sourceRef="Task_VerifyAuthor" targetRef="EndEvent_CheckCompleted" />
+  </bpmn:process>
+
+  <bpmn:message id="Message_Confirmation" name="Msg_Confirmation" />
+  <bpmn:signal id="Signal_ArchiveReleased" name="Sig_ArchiveReleased" />
+  <bpmn:error id="Error_SlotsMissing" name="Slots missing" errorCode="Err_SlotsMissing" />
+</bpmn:definitions>

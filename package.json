@@ -1,0 +1,36 @@
+{
+  "name": "bpmn-agent-workbench",
+  "version": "1.0.0",
+  "description": "Workbench for authoring BPMN 2.0 diagrams with CLI coding agents",
+  "scripts": {
+    "bpmn": "node tools/bpmn.mjs",
+    "check": "node tools/bpmn.mjs check",
+    "test": "node tools/bpmn.mjs test",
+    "test:tools": "node --test \"tools/test/*.test.mjs\"",
+    "render": "node tools/bpmn.mjs render",
+    "verify": "node tools/bpmn.mjs check --strict && node tools/bpmn.mjs test",
+    "doctor": "node tools/bpmn.mjs doctor"
+  },
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "bpmn-auto-layout": "^2.0.0-alpha.2",
+    "bpmn-elements": "^18.1.2",
+    "bpmn-engine": "^26.0.6",
+    "bpmn-js": "^18.33.1",
+    "bpmn-moddle": "^10.4.0",
+    "bpmnlint": "^12.2.0",
+    "bpmnlint-plugin-camunda-compat": "^2.63.2",
+    "debug": "^4.4.3",
+    "elkjs": "^0.12.2",
+    "feelin": "^8.3.1",
+    "moddle-context-serializer": "^7.0.0",
+    "puppeteer": "^26.1.0",
+    "smqp": "^15.0.0",
+    "zeebe-bpmn-moddle": "^2.1.0"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

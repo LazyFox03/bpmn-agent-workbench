@@ -1,0 +1,7 @@
+node_modules/
+.bpmn-out/
+.bpmn-out-test-*/
+*.log
+.DS_Store
+.env
+.claude/settings.local.json

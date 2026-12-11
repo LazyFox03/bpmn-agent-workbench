@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_Deadlock" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="deadlock" name="Deadlock" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_Started" name="Started" />
+    <bpmn:exclusiveGateway id="Gateway_Choice" name="Fast track?" default="Flow_Slow" />
+    <bpmn:task id="Task_Fast" name="Handle fast" />
+    <bpmn:task id="Task_Slow" name="Handle slowly" />
+    <bpmn:parallelGateway id="Gateway_Join" />
+    <bpmn:endEvent id="EndEvent_Done" name="Done" />
+    <bpmn:sequenceFlow id="Flow_Start" sourceRef="StartEvent_Started" targetRef="Gateway_Choice" />
+    <bpmn:sequenceFlow id="Flow_Fast" name="Yes" sourceRef="Gateway_Choice" targetRef="Task_Fast">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${environment.variables.fast}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Slow" name="No" sourceRef="Gateway_Choice" targetRef="Task_Slow" />
+    <bpmn:sequenceFlow id="Flow_FastToJoin" sourceRef="Task_Fast" targetRef="Gateway_Join" />
+    <bpmn:sequenceFlow id="Flow_SlowToJoin" sourceRef="Task_Slow" targetRef="Gateway_Join" />
+    <bpmn:sequenceFlow id="Flow_JoinToDone" sourceRef="Gateway_Join" targetRef="EndEvent_Done" />
+  </bpmn:process>
+</bpmn:definitions>

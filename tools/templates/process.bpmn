@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions___PROCESS_ID__" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="__PROCESS_ID__" name="__PROCESS_NAME__" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_Started" name="__START__" />
+    <bpmn:scriptTask id="Task_DoWork" name="__WORK__" scriptFormat="javascript">
+      <bpmn:script><![CDATA[
+const input = environment.variables;
+next(null, { done: true, receivedKeys: Object.keys(input).length });
+]]></bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:endEvent id="EndEvent_Finished" name="__END__" />
+    <bpmn:sequenceFlow id="Flow_StartedToDoWork" sourceRef="StartEvent_Started" targetRef="Task_DoWork" />
+    <bpmn:sequenceFlow id="Flow_DoWorkToFinished" sourceRef="Task_DoWork" targetRef="EndEvent_Finished" />
+  </bpmn:process>
+</bpmn:definitions>

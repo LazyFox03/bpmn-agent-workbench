@@ -1,0 +1,7 @@
+{
+  "profile": "node",
+  "processes": "processes",
+  "camunda8": { "version": "8.8" },
+  "coverage": { "threshold": 100 },
+  "rules": {}
+}

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_Broken" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="BrokenProcess" isExecutable="false">
+    <bpmn:startEvent id="StartEvent_Started" name="Started" />
+    <bpmn:scriptTask id="Activity_0x1abcd" name="calcTotal()" scriptFormat="javascript">
+      <bpmn:script><![CDATA[
+console.log('hi');
+environment.variables.total = 1;
+]]></bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="Gateway_Amount" name="Amount" />
+    <bpmn:serviceTask id="Task_Charge" name="Charge card" />
+    <bpmn:scriptTask id="Task_Syntax" name="Compute discount" scriptFormat="javascript">
+      <bpmn:script><![CDATA[const a = ; next();]]></bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:intermediateCatchEvent id="Event_Wait" name="One hour passed">
+      <bpmn:timerEventDefinition><bpmn:timeDuration xsi:type="bpmn:tFormalExpression">1 hour</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:task id="Task_Orphan" name="Do unrelated thing" />
+    <bpmn:endEvent id="EndEvent_Done" name="Done" />
+    <bpmn:sequenceFlow id="Flow_A" sourceRef="StartEvent_Started" targetRef="Activity_0x1abcd" />
+    <bpmn:sequenceFlow id="Flow_B" sourceRef="Activity_0x1abcd" targetRef="Gateway_Amount" />
+    <bpmn:sequenceFlow id="Flow_Big" name="Big" sourceRef="Gateway_Amount" targetRef="Task_Charge">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${environment.variables.total > 100}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Small" sourceRef="Gateway_Amount" targetRef="Task_Syntax" />
+    <bpmn:sequenceFlow id="Flow_C" sourceRef="Task_Charge" targetRef="Event_Wait" />
+    <bpmn:sequenceFlow id="Flow_D" sourceRef="Event_Wait" targetRef="EndEvent_Done" />
+    <bpmn:sequenceFlow id="Flow_E" sourceRef="Task_Syntax" targetRef="EndEvent_Done" />
+  </bpmn:process>
+  <bpmn:message id="Message_Unused" name="Msg_Unused" />
+</bpmn:definitions>

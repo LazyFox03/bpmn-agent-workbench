@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_LeaveRequest" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:collaboration id="Collaboration_LeaveRequest">
+    <bpmn:participant id="Participant_Company" name="Leave request" processRef="leave-request" />
+  </bpmn:collaboration>
+  <bpmn:process id="leave-request" name="Leave request" isExecutable="true">
+    <bpmn:documentation>An employee requests leave, the manager decides, HR registers approved leave. Input variables: employee, days, remainingDays.</bpmn:documentation>
+    <bpmn:laneSet id="LaneSet_Company">
+      <bpmn:lane id="Lane_Employee" name="Employee">
+        <bpmn:flowNodeRef>StartEvent_LeaveNeeded</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SubmitRequest</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CheckBalance</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_BalanceSufficient</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_RequestDeclined</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Manager" name="Manager">
+        <bpmn:flowNodeRef>Task_ReviewRequest</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_RequestApproved</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_RequestRejected</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_HumanResources" name="Human resources">
+        <bpmn:flowNodeRef>Task_RegisterLeave</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_LeaveRegistered</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="StartEvent_LeaveNeeded" name="Leave needed">
+      <bpmn:outgoing>Flow_LeaveNeededToSubmitRequest</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:userTask id="Task_SubmitRequest" name="Submit leave request">
+      <bpmn:incoming>Flow_LeaveNeededToSubmitRequest</bpmn:incoming>
+      <bpmn:outgoing>Flow_SubmitRequestToCheckBalance</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:scriptTask id="Task_CheckBalance" name="Check leave balance" scriptFormat="javascript">
+      <bpmn:incoming>Flow_SubmitRequestToCheckBalance</bpmn:incoming>
+      <bpmn:outgoing>Flow_CheckBalanceToBalanceSufficient</bpmn:outgoing>
+      <bpmn:script><![CDATA[
+const { days, remainingDays } = environment.variables;
+next(null, { balanceSufficient: days > 0 && days <= remainingDays });
+]]></bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="Gateway_BalanceSufficient" name="Balance sufficient?" default="Flow_BalanceInsufficient">
+      <bpmn:incoming>Flow_CheckBalanceToBalanceSufficient</bpmn:incoming>
+      <bpmn:outgoing>Flow_BalanceSufficient</bpmn:outgoing>
+      <bpmn:outgoing>Flow_BalanceInsufficient</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="EndEvent_RequestDeclined" name="Request declined automatically">
+      <bpmn:incoming>Flow_BalanceInsufficient</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="Task_ReviewRequest" name="Review leave request">
+      <bpmn:incoming>Flow_BalanceSufficient</bpmn:incoming>
+      <bpmn:outgoing>Flow_ReviewRequestToRequestApproved</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="Gateway_RequestApproved" name="Request approved?" default="Flow_RequestRejected">
+      <bpmn:incoming>Flow_ReviewRequestToRequestApproved</bpmn:incoming>
+      <bpmn:outgoing>Flow_RequestApproved</bpmn:outgoing>
+      <bpmn:outgoing>Flow_RequestRejected</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="EndEvent_RequestRejected" name="Request rejected">
+      <bpmn:incoming>Flow_RequestRejected</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="Task_RegisterLeave" name="Register leave" implementation="${environment.services.registerLeave}">
+      <bpmn:incoming>Flow_RequestApproved</bpmn:incoming>
+      <bpmn:outgoing>Flow_RegisterLeaveToLeaveRegistered</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="EndEvent_LeaveRegistered" name="Leave registered">
+      <bpmn:incoming>Flow_RegisterLeaveToLeaveRegistered</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_LeaveNeededToSubmitRequest" sourceRef="StartEvent_LeaveNeeded" targetRef="Task_SubmitRequest" />
+    <bpmn:sequenceFlow id="Flow_SubmitRequestToCheckBalance" sourceRef="Task_SubmitRequest" targetRef="Task_CheckBalance" />
+    <bpmn:sequenceFlow id="Flow_CheckBalanceToBalanceSufficient" sourceRef="Task_CheckBalance" targetRef="Gateway_BalanceSufficient" />
+    <bpmn:sequenceFlow id="Flow_BalanceSufficient" name="Yes" sourceRef="Gateway_BalanceSufficient" targetRef="Task_ReviewRequest">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${environment.variables.balanceSufficient}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_BalanceInsufficient" name="No" sourceRef="Gateway_BalanceSufficient" targetRef="EndEvent_RequestDeclined" />
+    <bpmn:sequenceFlow id="Flow_ReviewRequestToRequestApproved" sourceRef="Task_ReviewRequest" targetRef="Gateway_RequestApproved" />
+    <bpmn:sequenceFlow id="Flow_RequestApproved" name="Yes" sourceRef="Gateway_RequestApproved" targetRef="Task_RegisterLeave">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${environment.variables.approved}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_RequestRejected" name="No" sourceRef="Gateway_RequestApproved" targetRef="EndEvent_RequestRejected" />
+    <bpmn:sequenceFlow id="Flow_RegisterLeaveToLeaveRegistered" sourceRef="Task_RegisterLeave" targetRef="EndEvent_LeaveRegistered" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Collaboration_LeaveRequest_diagram">
+    <bpmndi:BPMNPlane id="Collaboration_LeaveRequest_plane" bpmnElement="Collaboration_LeaveRequest">
+      <bpmndi:BPMNShape id="Participant_Company_di" bpmnElement="Participant_Company" isHorizontal="true">
+        <dc:Bounds x="0" y="0" width="1238" height="498" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Employee_di" bpmnElement="Lane_Employee" isHorizontal="true">
+        <dc:Bounds x="30" y="0" width="1208" height="170" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Manager_di" bpmnElement="Lane_Manager" isHorizontal="true">
+        <dc:Bounds x="30" y="170" width="1208" height="173" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_HumanResources_di" bpmnElement="Lane_HumanResources" isHorizontal="true">
+        <dc:Bounds x="30" y="343" width="1208" height="155" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="StartEvent_LeaveNeeded_di" bpmnElement="StartEvent_LeaveNeeded">
+        <dc:Bounds x="130" y="70" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="110" y="111" width="76" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SubmitRequest_di" bpmnElement="Task_SubmitRequest">
+        <dc:Bounds x="226" y="48" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CheckBalance_di" bpmnElement="Task_CheckBalance">
+        <dc:Bounds x="386" y="48" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_BalanceSufficient_di" bpmnElement="Gateway_BalanceSufficient" isMarkerVisible="true">
+        <dc:Bounds x="546" y="63" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="543" y="30" width="56" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ReviewRequest_di" bpmnElement="Task_ReviewRequest">
+        <dc:Bounds x="676" y="218" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_RequestApproved_di" bpmnElement="Gateway_RequestApproved" isMarkerVisible="true">
+        <dc:Bounds x="836" y="233" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="832" y="200" width="58" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_RegisterLeave_di" bpmnElement="Task_RegisterLeave">
+        <dc:Bounds x="966" y="388" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_LeaveRegistered_di" bpmnElement="EndEvent_LeaveRegistered">
+        <dc:Bounds x="1126" y="410" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1100" y="451" width="88" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_RequestRejected_di" bpmnElement="EndEvent_RequestRejected">
+        <dc:Bounds x="966" y="240" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="939" y="281" width="90" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_RequestDeclined_di" bpmnElement="EndEvent_RequestDeclined">
+        <dc:Bounds x="676" y="70" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="649" y="111" width="90" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_LeaveNeededToSubmitRequest_di" bpmnElement="Flow_LeaveNeededToSubmitRequest">
+        <di:waypoint x="166" y="88" />
+        <di:waypoint x="226" y="88" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SubmitRequestToCheckBalance_di" bpmnElement="Flow_SubmitRequestToCheckBalance">
+        <di:waypoint x="326" y="88" />
+        <di:waypoint x="386" y="88" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CheckBalanceToBalanceSufficient_di" bpmnElement="Flow_CheckBalanceToBalanceSufficient">
+        <di:waypoint x="486" y="88" />
+        <di:waypoint x="546" y="88" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BalanceSufficient_di" bpmnElement="Flow_BalanceSufficient">
+        <di:waypoint x="596" y="88" />
+        <di:waypoint x="626" y="88" />
+        <di:waypoint x="626" y="258" />
+        <di:waypoint x="676" y="258" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="604" y="69" width="25" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BalanceInsufficient_di" bpmnElement="Flow_BalanceInsufficient">
+        <di:waypoint x="571" y="113" />
+        <di:waypoint x="571" y="143" />
+        <di:waypoint x="646" y="143" />
+        <di:waypoint x="646" y="88" />
+        <di:waypoint x="676" y="88" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="577" y="119" width="21" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ReviewRequestToRequestApproved_di" bpmnElement="Flow_ReviewRequestToRequestApproved">
+        <di:waypoint x="776" y="258" />
+        <di:waypoint x="836" y="258" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RequestApproved_di" bpmnElement="Flow_RequestApproved">
+        <di:waypoint x="886" y="258" />
+        <di:waypoint x="916" y="258" />
+        <di:waypoint x="916" y="428" />
+        <di:waypoint x="966" y="428" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="894" y="239" width="25" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RequestRejected_di" bpmnElement="Flow_RequestRejected">
+        <di:waypoint x="861" y="283" />
+        <di:waypoint x="861" y="313" />
+        <di:waypoint x="936" y="313" />
+        <di:waypoint x="936" y="258" />
+        <di:waypoint x="966" y="258" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="867" y="289" width="21" height="15" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RegisterLeaveToLeaveRegistered_di" bpmnElement="Flow_RegisterLeaveToLeaveRegistered">
+        <di:waypoint x="1066" y="428" />
+        <di:waypoint x="1126" y="428" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

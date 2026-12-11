@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions___PROCESS_ID__" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="__PROCESS_ID__" name="__PROCESS_NAME__" isExecutable="false">
+    <bpmn:documentation>Documentation-only diagram: it is not executed and has no scenario tests.</bpmn:documentation>
+    <bpmn:startEvent id="StartEvent_Started" name="__START__" />
+    <bpmn:userTask id="Task_DoWork" name="__WORK__" />
+    <bpmn:endEvent id="EndEvent_Finished" name="__END__" />
+    <bpmn:sequenceFlow id="Flow_StartedToDoWork" sourceRef="StartEvent_Started" targetRef="Task_DoWork" />
+    <bpmn:sequenceFlow id="Flow_DoWorkToFinished" sourceRef="Task_DoWork" targetRef="EndEvent_Finished" />
+  </bpmn:process>
+</bpmn:definitions>
