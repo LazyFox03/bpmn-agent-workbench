@@ -1,5 +1,13 @@
 # BPMN workbench для AI-агентов
 
+> **In English:** a workbench that lets CLI coding agents (Claude Code, Codex, Gemini CLI,
+> opencode) author BPMN 2.0 process models with executable code inside. The agent writes
+> only the semantic XML; the toolbox lays the diagram out (ELK, pools and lanes),
+> validates it (bpmnlint plus rules for conventions, embedded code and geometry), renders
+> it for visual review, runs scenario tests on a local engine with element coverage and
+> mutation testing. Agent instructions are in English: start with [SETUP.md](SETUP.md)
+> and [AGENTS.md](AGENTS.md). The rest of this README is in Russian.
+
 Среда, в которой CLI-агенты (Claude Code, Codex, Gemini CLI, opencode, Cursor) строят
 **BPMN 2.0 диаграммы с кодом внутри** — аккуратно нарисованные, проверенные и реально
 исполняемые. Агент пишет только смысл процесса; раскладку, проверки, картинку и прогон

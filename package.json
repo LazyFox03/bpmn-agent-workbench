@@ -32,5 +32,9 @@
   },
   "engines": {
     "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LazyFox03/bpmn-agent-workbench.git"
   }
 }
