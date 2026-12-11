@@ -38,6 +38,8 @@ jobs:
         if: always()
         with:
           name: diagrams
+          # .bpmn-out is a dot directory, which the action skips by default
+          include-hidden-files: true
           path: |
             .bpmn-out/*.png
             .bpmn-out/*.svg
